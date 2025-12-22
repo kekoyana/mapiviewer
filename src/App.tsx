@@ -103,7 +103,27 @@ function App() {
     const zipFile = files.find(file => file.name.endsWith('.zip'));
 
     if (zipFile) {
-      await loadZipFile(zipFile.path);
+      try {
+        setLoading(true);
+        // FileReaderを使ってファイルをArrayBufferとして読み取る
+        const arrayBuffer = await zipFile.arrayBuffer();
+        const loadedImages = await window.electronAPI.readZipBuffer(arrayBuffer);
+
+        if (loadedImages.length === 0) {
+          alert('画像ファイルが見つかりませんでした');
+          setLoading(false);
+          return;
+        }
+
+        const sorted = sortImages(loadedImages, sortMode);
+        setImages(sorted);
+        setCurrentIndex(0);
+        setLoading(false);
+      } catch (error) {
+        console.error('Error loading ZIP file:', error);
+        alert('ZIPファイルの読み込みに失敗しました');
+        setLoading(false);
+      }
     } else {
       alert('ZIPファイルをドロップしてください');
     }

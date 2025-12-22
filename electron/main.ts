@@ -13,7 +13,7 @@ const createWindow = () => {
     width: 1200,
     height: 800,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
     },
@@ -26,6 +26,15 @@ const createWindow = () => {
   } else {
     mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
+
+  // ウィンドウへのファイルドロップを処理
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    event.preventDefault();
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => {
+    return { action: 'deny' };
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -72,44 +81,63 @@ ipcMain.handle('open-file-dialog', async () => {
   return result.filePaths[0];
 });
 
-// ZIPファイルから画像を読み込む
+// ZIP処理の共通関数
+const processZip = (zip: AdmZip) => {
+  const zipEntries = zip.getEntries();
+  console.log('ZIP entries count:', zipEntries.length);
+
+  const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
+  const images: Array<{ name: string; data: string }> = [];
+
+  for (const entry of zipEntries) {
+    if (entry.isDirectory) continue;
+
+    const ext = path.extname(entry.entryName).toLowerCase();
+    if (!imageExtensions.includes(ext)) continue;
+
+    console.log('Processing image:', entry.entryName);
+    const imageData = entry.getData();
+    const base64 = imageData.toString('base64');
+
+    // MIMEタイプを決定
+    let mimeType = 'image/jpeg';
+    if (ext === '.png') mimeType = 'image/png';
+    else if (ext === '.gif') mimeType = 'image/gif';
+    else if (ext === '.webp') mimeType = 'image/webp';
+    else if (ext === '.bmp') mimeType = 'image/bmp';
+
+    images.push({
+      name: entry.entryName,
+      data: `data:${mimeType};base64,${base64}`,
+    });
+  }
+
+  console.log('Total images found:', images.length);
+  return images;
+};
+
+// ZIPファイルから画像を読み込む（パス指定）
 ipcMain.handle('read-zip-file', async (_event, zipPath: string) => {
   console.log('Reading ZIP file:', zipPath);
   try {
     const zip = new AdmZip(zipPath);
-    const zipEntries = zip.getEntries();
-    console.log('ZIP entries count:', zipEntries.length);
-
-    const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
-    const images: Array<{ name: string; data: string }> = [];
-
-    for (const entry of zipEntries) {
-      if (entry.isDirectory) continue;
-
-      const ext = path.extname(entry.entryName).toLowerCase();
-      if (!imageExtensions.includes(ext)) continue;
-
-      console.log('Processing image:', entry.entryName);
-      const imageData = entry.getData();
-      const base64 = imageData.toString('base64');
-
-      // MIMEタイプを決定
-      let mimeType = 'image/jpeg';
-      if (ext === '.png') mimeType = 'image/png';
-      else if (ext === '.gif') mimeType = 'image/gif';
-      else if (ext === '.webp') mimeType = 'image/webp';
-      else if (ext === '.bmp') mimeType = 'image/bmp';
-
-      images.push({
-        name: entry.entryName,
-        data: `data:${mimeType};base64,${base64}`,
-      });
-    }
-
-    console.log('Total images found:', images.length);
-    return images;
+    return processZip(zip);
   } catch (error) {
     console.error('Error reading ZIP file:', error);
+    console.error('Error details:', error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+});
+
+// ZIPファイルから画像を読み込む（Buffer指定）
+ipcMain.handle('read-zip-buffer', async (_event, buffer: ArrayBuffer) => {
+  console.log('Reading ZIP from buffer, size:', buffer.byteLength);
+  try {
+    const nodeBuffer = Buffer.from(buffer);
+    const zip = new AdmZip(nodeBuffer);
+    return processZip(zip);
+  } catch (error) {
+    console.error('Error reading ZIP buffer:', error);
     console.error('Error details:', error instanceof Error ? error.message : String(error));
     throw error;
   }
