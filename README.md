@@ -1,73 +1,178 @@
-# React + TypeScript + Vite
+# pivtview - ZIP画像ビュワー
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+macOS向けのZIPファイル内画像を閲覧するためのデスクトップアプリケーション。
 
-Currently, two official plugins are available:
+![License](https://img.shields.io/badge/license-未設定-lightgrey)
+![Electron](https://img.shields.io/badge/Electron-39.2.7-blue)
+![React](https://img.shields.io/badge/React-19.2.0-61dafb)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178c6)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## 特徴
 
-## React Compiler
+- 🗜️ ZIPファイル内の画像を解凍せずに直接閲覧
+- 🖼️ 対応フォーマット: JPG, JPEG, PNG, GIF, WebP, BMP
+- 📂 3種類の読み込み方法
+  - ファイル選択ダイアログ
+  - ウィンドウへのドラッグ&ドロップ
+  - アプリアイコンへのドラッグ&ドロップ（macOS）
+- 🔀 ソート機能（ファイル名順/ランダム）
+- ⌨️ キーボードナビゲーション（←→キー）
+- 🖥️ フィット表示（ウィンドウサイズに自動調整）
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## スクリーンショット
 
-## Expanding the ESLint configuration
+（TODO: スクリーンショットを追加）
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## インストール
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+### 前提条件
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+- Node.js 18以上
+- npm 8以上
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+### セットアップ
+
+```bash
+# リポジトリをクローン
+git clone <repository-url>
+cd pivtview
+
+# 依存関係をインストール
+npm install
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## 使い方
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+### 開発モード
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm run electron:dev
 ```
+
+開発モードでは以下が実行されます:
+- Vite開発サーバーが起動（ポート5173）
+- Electronアプリが起動
+- DevToolsが自動的に開く
+- ホットリロードが有効
+
+### プロダクションビルド
+
+```bash
+npm run electron:build
+```
+
+ビルドされたファイルは`dist/`と`dist-electron/`に出力されます。
+
+### その他のコマンド
+
+```bash
+# Viteのみ起動（ブラウザで確認）
+npm run dev
+
+# Lintチェック
+npm run lint
+
+# TypeScriptビルド
+npm run build
+```
+
+## 操作方法
+
+### ZIPファイルを開く
+
+1. **ファイル選択ダイアログ**: 「ZIPファイルを開く」ボタンをクリック
+2. **ドラッグ&ドロップ**: ZIPファイルをウィンドウにドロップ
+3. **アプリアイコン**: DockのアイコンにZIPファイルをドロップ（macOS）
+
+### 画像の閲覧
+
+- **←キー**: 前の画像
+- **→キー**: 次の画像
+- **「並び替え」ボタン**: ファイル名順/ランダムを切り替え
+
+## 技術スタック
+
+- **フロントエンド**
+  - React 19.2.0
+  - TypeScript 5.9.3
+  - Vite 7.2.5 (rolldown-vite)
+
+- **デスクトップアプリ**
+  - Electron 39.2.7
+
+- **主要ライブラリ**
+  - adm-zip: ZIPファイル解凍
+  - concurrently: 並列実行
+  - wait-on: サーバー起動待機
+
+## プロジェクト構造
+
+```
+pivtview/
+├── electron/           # Electronメインプロセス
+│   ├── main.ts        # メインプロセス
+│   └── preload.ts     # Preloadスクリプト
+├── src/               # Reactアプリケーション
+│   ├── App.tsx        # メインコンポーネント
+│   ├── App.css        # スタイル
+│   └── types/         # 型定義
+├── docs/              # ドキュメント
+│   ├── architecture.md
+│   ├── data-flow.md
+│   └── troubleshooting.md
+└── AGENTS.md          # ClaudeCode用クイックリファレンス
+```
+
+## ドキュメント
+
+- [AGENTS.md](AGENTS.md) - クイックリファレンス（ClaudeCode用）
+- [docs/architecture.md](docs/architecture.md) - アーキテクチャ設計
+- [docs/data-flow.md](docs/data-flow.md) - データフローと処理フロー
+- [docs/troubleshooting.md](docs/troubleshooting.md) - トラブルシューティング
+
+## トラブルシューティング
+
+### よくある問題
+
+#### window.electronAPI is undefined
+
+```bash
+rm -rf dist-electron
+npx tsc -p electron/tsconfig.json
+npx tsc -p electron/tsconfig.preload.json
+mv dist-electron/preload.js dist-electron/preload.cjs
+npm run electron:dev
+```
+
+詳細は[docs/troubleshooting.md](docs/troubleshooting.md)を参照してください。
+
+## 開発
+
+### 新しい機能の追加
+
+1. [docs/architecture.md](docs/architecture.md)でアーキテクチャを理解
+2. [docs/data-flow.md](docs/data-flow.md)でデータフローを確認
+3. 機能を実装
+4. テスト
+
+### コーディング規約
+
+- TypeScriptの型チェックを必ず通す
+- ESLintのルールに従う
+- コミット前に`npm run lint`を実行
+
+## ライセンス
+
+（未設定）
+
+## 作者
+
+（未設定）
+
+## 謝辞
+
+このプロジェクトは以下のオープンソースプロジェクトを使用しています:
+- [Electron](https://www.electronjs.org/)
+- [React](https://react.dev/)
+- [Vite](https://vitejs.dev/)
+- [adm-zip](https://github.com/cthackers/adm-zip)
