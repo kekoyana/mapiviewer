@@ -1,6 +1,10 @@
 import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 import AdmZip from 'adm-zip';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -38,6 +42,16 @@ app.whenReady().then(() => {
   });
 });
 
+// macOSでアプリアイコンにファイルをドラッグ&ドロップした時の処理
+app.on('open-file', (event, filePath) => {
+  event.preventDefault();
+  if (filePath.endsWith('.zip')) {
+    if (mainWindow) {
+      mainWindow.webContents.send('file-dropped', filePath);
+    }
+  }
+});
+
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
@@ -60,9 +74,11 @@ ipcMain.handle('open-file-dialog', async () => {
 
 // ZIPファイルから画像を読み込む
 ipcMain.handle('read-zip-file', async (_event, zipPath: string) => {
+  console.log('Reading ZIP file:', zipPath);
   try {
     const zip = new AdmZip(zipPath);
     const zipEntries = zip.getEntries();
+    console.log('ZIP entries count:', zipEntries.length);
 
     const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
     const images: Array<{ name: string; data: string }> = [];
@@ -73,6 +89,7 @@ ipcMain.handle('read-zip-file', async (_event, zipPath: string) => {
       const ext = path.extname(entry.entryName).toLowerCase();
       if (!imageExtensions.includes(ext)) continue;
 
+      console.log('Processing image:', entry.entryName);
       const imageData = entry.getData();
       const base64 = imageData.toString('base64');
 
@@ -89,9 +106,11 @@ ipcMain.handle('read-zip-file', async (_event, zipPath: string) => {
       });
     }
 
+    console.log('Total images found:', images.length);
     return images;
   } catch (error) {
     console.error('Error reading ZIP file:', error);
+    console.error('Error details:', error instanceof Error ? error.message : String(error));
     throw error;
   }
 });

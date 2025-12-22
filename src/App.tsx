@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import './App.css';
 
 type SortMode = 'filename' | 'random';
@@ -13,6 +13,7 @@ function App() {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [sortMode, setSortMode] = useState<SortMode>('filename');
   const [loading, setLoading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   const shuffleArray = <T,>(array: T[]): T[] => {
     const shuffled = [...array];
@@ -31,15 +32,9 @@ function App() {
     }
   };
 
-  const handleOpenFile = async () => {
+  const loadZipFile = useCallback(async (zipPath: string) => {
     try {
       setLoading(true);
-      const zipPath = await window.electronAPI.openFileDialog();
-      if (!zipPath) {
-        setLoading(false);
-        return;
-      }
-
       const loadedImages = await window.electronAPI.readZipFile(zipPath);
       if (loadedImages.length === 0) {
         alert('画像ファイルが見つかりませんでした');
@@ -55,6 +50,13 @@ function App() {
       console.error('Error loading ZIP file:', error);
       alert('ZIPファイルの読み込みに失敗しました');
       setLoading(false);
+    }
+  }, [sortMode]);
+
+  const handleOpenFile = async () => {
+    const zipPath = await window.electronAPI.openFileDialog();
+    if (zipPath) {
+      await loadZipFile(zipPath);
     }
   };
 
@@ -80,6 +82,33 @@ function App() {
     }
   };
 
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+
+    const files = Array.from(e.dataTransfer.files);
+    const zipFile = files.find(file => file.name.endsWith('.zip'));
+
+    if (zipFile) {
+      await loadZipFile(zipFile.path);
+    } else {
+      alert('ZIPファイルをドロップしてください');
+    }
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft') {
@@ -93,11 +122,31 @@ function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [images.length]);
 
+  useEffect(() => {
+    // アプリアイコンへのドラッグ&ドロップを受け取る
+    if (window.electronAPI) {
+      window.electronAPI.onFileDropped((filePath: string) => {
+        loadZipFile(filePath);
+      });
+    }
+  }, [loadZipFile]);
+
   return (
-    <div className="app">
+    <div
+      className="app"
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {isDragging && (
+        <div className="drag-overlay">
+          <div className="drag-message">ZIPファイルをドロップ</div>
+        </div>
+      )}
       {images.length === 0 ? (
         <div className="welcome">
           <h1>ZIP画像ビュワー</h1>
+          <p className="instruction">ZIPファイルをドラッグ&ドロップ、またはボタンで開く</p>
           <button onClick={handleOpenFile} disabled={loading}>
             {loading ? '読み込み中...' : 'ZIPファイルを開く'}
           </button>
