@@ -331,15 +331,66 @@ for (const entry of zipEntries) {
 
 ```typescript
 function App() {
-  const [images, setImages] = useState<ImageData[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [sortMode, setSortMode] = useState<SortMode>('filename');
-  const [loading, setLoading] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
+  const [images, setImages] = useState<ImageData[]>([]);        // 画像リスト
+  const [currentIndex, setCurrentIndex] = useState(0);          // 現在の画像インデックス
+  const [sortMode, setSortMode] = useState<SortMode>('filename'); // ソートモード
+  const [loading, setLoading] = useState(false);                // 読み込み中フラグ
+  const [isDragging, setIsDragging] = useState(false);          // ドラッグ中フラグ
+  const [isPlaying, setIsPlaying] = useState(false);            // 自動再生中フラグ
+  const [playInterval, setPlayInterval] = useState(1000);       // 再生間隔（ミリ秒）
+  const [showUI, setShowUI] = useState(true);                   // UI表示/非表示
 
   // ...
 }
 ```
+
+### 自動再生機能の実装
+
+**タイマー管理**:
+```typescript
+useEffect(() => {
+  if (!isPlaying || images.length === 0) return;
+
+  const timer = setInterval(() => {
+    setCurrentIndex(prev => {
+      // 最後のページに到達したら最初に戻る（ループ）
+      if (prev >= images.length - 1) {
+        return 0;
+      }
+      return prev + 1;
+    });
+  }, playInterval);
+
+  return () => clearInterval(timer);
+}, [isPlaying, playInterval, images.length]);
+```
+
+**設計ポイント**:
+- `setInterval`で指定間隔ごとに次のページへ遷移
+- 関数形式のupdateで最新の状態を取得
+- useEffectのクリーンアップ関数でタイマーを確実にクリア
+- ループ再生: 最後のページから最初のページへ自動的に戻る
+
+### UI表示/非表示機能
+
+**条件付きレンダリング**:
+```typescript
+{showUI && (
+  <>
+    <div className="controls">...</div>
+    <div className="autoplay-controls">...</div>
+  </>
+)}
+
+{!showUI && (
+  <button className="toggle-ui-button">👁️</button>
+)}
+```
+
+**設計ポイント**:
+- ヘッダー（コントロールバー、自動再生バー）とフッター（ファイル名）を一括で表示/非表示
+- UI非表示時は画像右上にトグルボタンを表示
+- キーボードショートカット（Fキー）で素早く切り替え
 
 **なぜRedux/Zustandを使わないのか**:
 - 状態が単純（グローバル状態は不要）
@@ -350,7 +401,7 @@ function App() {
 - 複数のZIPファイルを同時に開く機能
 - プレイリスト機能
 - ブックマーク機能
-- 設定の永続化
+- 設定の永続化（自動再生の間隔、UI表示状態など）
 
 ## セキュリティ考慮事項
 

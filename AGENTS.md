@@ -12,6 +12,8 @@ Electron + React + TypeScriptで構築。
 - 3種類の読み込み方法（ダイアログ、ドラッグ&ドロップ、アプリアイコンへのドロップ）
 - ソート機能（ファイル名順/ランダム）
 - キーボードナビゲーション（←→キー）
+- 自動ページ送り機能（ループ再生、0.1秒単位で間隔設定可能）
+- UI表示/非表示切り替え（Fキー）
 
 ## クイックスタート
 
@@ -125,6 +127,27 @@ npm run electron:dev
 - [docs/architecture.md](docs/architecture.md) - アーキテクチャと設計判断
 - [docs/data-flow.md](docs/data-flow.md) - データフローと処理フロー
 - [docs/troubleshooting.md](docs/troubleshooting.md) - トラブルシューティング
+
+## 主要な状態管理
+
+### React State (App.tsx)
+
+```typescript
+const [images, setImages] = useState<ImageData[]>([]);        // 画像リスト
+const [currentIndex, setCurrentIndex] = useState(0);          // 現在の画像インデックス
+const [sortMode, setSortMode] = useState<SortMode>('filename'); // ソートモード
+const [loading, setLoading] = useState(false);                // 読み込み中フラグ
+const [isDragging, setIsDragging] = useState(false);          // ドラッグ中フラグ
+const [isPlaying, setIsPlaying] = useState(false);            // 自動再生中フラグ
+const [playInterval, setPlayInterval] = useState(1000);       // 再生間隔（ミリ秒）
+const [showUI, setShowUI] = useState(true);                   // UI表示/非表示
+```
+
+### キーボードショートカット
+
+- **←キー**: 前の画像
+- **→キー**: 次の画像
+- **Fキー**: UI表示/非表示切り替え
 
 ## 開発時のヒント
 
