@@ -4,12 +4,12 @@
 
 このドキュメントでは、pivtviewの主要な機能におけるデータフローを詳細に説明します。
 
-## 1. ファイル選択ダイアログでのZIP読み込み
+## 1. ファイル選択ダイアログでのZIP/フォルダ読み込み
 
 ### フロー図
 
 ```
-User clicks "ZIPファイルを開く"
+User clicks "ZIPファイル/フォルダを開く"
   ↓
 App.tsx: handleOpenFile()
   ↓
@@ -20,7 +20,7 @@ window.electronAPI.openFileDialog()
 main.ts: ipcMain.handle('open-file-dialog')
   ↓
 dialog.showOpenDialog({
-  properties: ['openFile'],
+  properties: ['openFile', 'openDirectory'],
   filters: [{ name: 'ZIP Files', extensions: ['zip'] }]
 })
   ↓
@@ -28,11 +28,14 @@ User selects file
   ↓
 [IPC response] filePath: string | null
   ↓
-App.tsx: receives zipPath
+App.tsx: receives selectedPath
   ↓
-if (zipPath) loadZipFile(zipPath)
+if (selectedPath) loadPath(selectedPath)
   ↓
-window.electronAPI.readZipFile(zipPath)
+if path endsWith('.zip')
+  window.electronAPI.readZipFile(selectedPath)
+else
+  window.electronAPI.readDirectory(selectedPath)
   ↓
 [IPC invoke] 'read-zip-file' with zipPath
   ↓
@@ -69,9 +72,9 @@ Display first image
 **1. ボタンクリック (App.tsx)**
 ```typescript
 const handleOpenFile = async () => {
-  const zipPath = await window.electronAPI.openFileDialog();
-  if (zipPath) {
-    await loadZipFile(zipPath);
+  const path = await window.electronAPI.openFileDialog();
+  if (path) {
+    await loadPath(path);
   }
 };
 ```
@@ -80,7 +83,7 @@ const handleOpenFile = async () => {
 ```typescript
 ipcMain.handle('open-file-dialog', async () => {
   const result = await dialog.showOpenDialog({
-    properties: ['openFile'],
+    properties: ['openFile', 'openDirectory'],
     filters: [{ name: 'ZIP Files', extensions: ['zip'] }],
   });
 
@@ -94,10 +97,12 @@ ipcMain.handle('open-file-dialog', async () => {
 
 **3. ZIP読み込み (App.tsx)**
 ```typescript
-const loadZipFile = useCallback(async (zipPath: string) => {
+const loadPath = useCallback(async (filePath: string) => {
   try {
     setLoading(true);
-    const loadedImages = await window.electronAPI.readZipFile(zipPath);
+    const loadedImages = filePath.endsWith('.zip')
+      ? await window.electronAPI.readZipFile(filePath)
+      : await window.electronAPI.readDirectory(filePath);
 
     if (loadedImages.length === 0) {
       alert('画像ファイルが見つかりませんでした');
@@ -110,8 +115,8 @@ const loadZipFile = useCallback(async (zipPath: string) => {
     setCurrentIndex(0);
     setLoading(false);
   } catch (error) {
-    console.error('Error loading ZIP file:', error);
-    alert('ZIPファイルの読み込みに失敗しました');
+    console.error('Error loading path:', error);
+    alert('ファイル/フォルダの読み込みに失敗しました');
     setLoading(false);
   }
 }, [sortMode]);
@@ -160,18 +165,18 @@ const processZip = (zip: AdmZip) => {
 };
 ```
 
-## 2. ウィンドウへのドラッグ&ドロップ
+## 2. ウィンドウへのドラッグ&ドロップ（ZIP/フォルダ）
 
 ### フロー図
 
 ```
-User drags ZIP file over window
+User drags ZIP file or image folder over window
   ↓
 App.tsx: handleDragOver(e)
   ├─ e.preventDefault()
   └─ setIsDragging(true)
   ↓
-Drag overlay displayed: "ZIPファイルをドロップ"
+Drag overlay displayed: "ZIPファイル/フォルダをドロップ"
   ↓
 User drops file
   ↓
@@ -181,34 +186,25 @@ e.preventDefault()
 setIsDragging(false)
   ↓
 const files = Array.from(e.dataTransfer.files)
-const zipFile = files.find(file => file.name.endsWith('.zip'))
+const fileWithPath = files.find(file => file.path)
   ↓
-if (zipFile) {
-  ↓
+if (fileWithPath) {
+  loadPath(fileWithPath.path)  // ZIP/フォルダをファイルパス経由で読み込み
+} else if (firstFile.name.endsWith('.zip')) {
   setLoading(true)
-  ↓
-  const arrayBuffer = await zipFile.arrayBuffer()
-  ↓
-  window.electronAPI.readZipBuffer(arrayBuffer)
-  ↓
-  [IPC invoke] 'read-zip-buffer' with ArrayBuffer
-  ↓
-  main.ts: ipcMain.handle('read-zip-buffer')
-  ↓
-  const nodeBuffer = Buffer.from(arrayBuffer)
-  const zip = new AdmZip(nodeBuffer)
-  ↓
-  processZip(zip)
-  （以降、ファイル選択と同じ処理）
-  ↓
-  [IPC response] images: Array<{ name: string; data: string }>
-  ↓
-  sortImages(loadedImages, sortMode)
-  ↓
-  setImages(sorted)
-  setCurrentIndex(0)
-  setLoading(false)
+  const arrayBuffer = await firstFile.arrayBuffer()
+  window.electronAPI.readZipBuffer(arrayBuffer) // ZIPをArrayBufferでIPC送信
+  （以降、ZIP処理はセクション1と同様）
+} else {
+  setLoading(true)
+  const images = await readImagesFromDataTransfer(e.dataTransfer.items)
+  // FileSystem APIでフォルダ内容を再帰的に取得してImageDataへ
 }
+  ↓
+sortImages(images, sortMode)
+setImages(sorted)
+setCurrentIndex(0)
+setLoading(false)
   ↓
 Display images
 ```
@@ -237,34 +233,35 @@ const handleDrop = async (e: React.DragEvent) => {
   e.stopPropagation();
   setIsDragging(false);
 
-  const files = Array.from(e.dataTransfer.files);
-  const zipFile = files.find(file => file.name.endsWith('.zip'));
+  const files = Array.from(e.dataTransfer.files) as DroppedFile[];
+  if (files.length === 0) return;
 
-  if (zipFile) {
-    try {
-      setLoading(true);
-      // FileReaderを使ってファイルをArrayBufferとして読み取る
-      const arrayBuffer = await zipFile.arrayBuffer();
-      const loadedImages = await window.electronAPI.readZipBuffer(arrayBuffer);
-
-      if (loadedImages.length === 0) {
-        alert('画像ファイルが見つかりませんでした');
-        setLoading(false);
-        return;
-      }
-
-      const sorted = sortImages(loadedImages, sortMode);
-      setImages(sorted);
-      setCurrentIndex(0);
-      setLoading(false);
-    } catch (error) {
-      console.error('Error loading ZIP file:', error);
-      alert('ZIPファイルの読み込みに失敗しました');
-      setLoading(false);
-    }
-  } else {
-    alert('ZIPファイルをドロップしてください');
+  const fileWithPath = files.find(hasNativePath);
+  if (fileWithPath) {
+    await loadPath(fileWithPath.path);
+    return;
   }
+
+  const firstFile = files[0];
+  if (firstFile.name.toLowerCase().endsWith('.zip')) {
+    // Browser-like fallback: read ZIP as ArrayBuffer and send via IPC
+    const arrayBuffer = await firstFile.arrayBuffer();
+    const loadedImages = await window.electronAPI.readZipBuffer(arrayBuffer);
+    setImages(sortImages(loadedImages, sortMode));
+    setCurrentIndex(0);
+    setLoading(false);
+    return;
+  }
+
+  // Finderからフォルダをドロップした場合など、FileSystem APIで中身を走査
+  const dataTransferImages = await readImagesFromDataTransfer(e.dataTransfer.items);
+  if (dataTransferImages.length === 0) {
+    alert('画像ファイルが見つかりませんでした');
+    return;
+  }
+  setImages(sortImages(dataTransferImages, sortMode));
+  setCurrentIndex(0);
+  setLoading(false);
 };
 ```
 
@@ -283,21 +280,18 @@ ipcMain.handle('read-zip-buffer', async (_event, buffer: ArrayBuffer) => {
 });
 ```
 
-### なぜArrayBufferを使うのか
+### フォルダのドラッグ&ドロップが動作する理由
 
-**問題**: ブラウザ環境（Electronのレンダラープロセス）では、セキュリティ上の理由から`File.path`プロパティにアクセスできません。
-
-**解決策**:
-- `File.arrayBuffer()`でファイルの内容をメモリに読み込む
-- ArrayBufferをIPC経由でメインプロセスに送信
-- メインプロセス側で`Buffer.from(arrayBuffer)`してadm-zipで処理
+- Finderなどの一部環境では`File.path`が空になるため、フォルダをドロップしてもファイルシステムのパスが取得できません。
+- その場合でも、`DataTransferItem.webkitGetAsEntry()`経由でフォルダ階層を再帰的に列挙し、画像ファイルを読み込むフォールバックを実装しています。
+- ZIPファイルは従来どおりArrayBuffer経由でメインプロセスに渡し、adm-zipで処理します。
 
 ## 3. アプリアイコンへのドラッグ&ドロップ（macOS）
 
 ### フロー図
 
 ```
-User drags ZIP file to Dock icon
+User drags ZIP file or folder to Dock icon
   ↓
 macOS sends 'open-file' event to Electron
   ↓
@@ -305,7 +299,7 @@ main.ts: app.on('open-file', (event, filePath) => {...})
   ↓
 event.preventDefault()
   ↓
-if (filePath.endsWith('.zip'))
+if (filePath endsWith '.zip' or points to a directory)
   ↓
 mainWindow.webContents.send('file-dropped', filePath)
   ↓
@@ -317,7 +311,7 @@ Execute registered callback
   ↓
 App.tsx: useEffect() → onFileDropped callback
   ↓
-loadZipFile(filePath)
+loadPath(filePath)
   ↓
 window.electronAPI.readZipFile(filePath)
   ↓
@@ -332,7 +326,8 @@ Display images
 ```typescript
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
-  if (filePath.endsWith('.zip')) {
+  const stats = fs.statSync(filePath);
+  if (filePath.endsWith('.zip') || stats.isDirectory()) {
     if (mainWindow) {
       mainWindow.webContents.send('file-dropped', filePath);
     }
@@ -356,10 +351,10 @@ useEffect(() => {
   // アプリアイコンへのドラッグ&ドロップを受け取る
   if (window.electronAPI) {
     window.electronAPI.onFileDropped((filePath: string) => {
-      loadZipFile(filePath);
+      loadPath(filePath);
     });
   }
-}, [loadZipFile]);
+}, [loadPath]);
 ```
 
 ### 3つの読み込み方法の比較
