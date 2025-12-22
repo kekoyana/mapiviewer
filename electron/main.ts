@@ -1,0 +1,97 @@
+import { app, BrowserWindow, ipcMain, dialog } from 'electron';
+import * as path from 'path';
+import AdmZip from 'adm-zip';
+
+let mainWindow: BrowserWindow | null = null;
+
+const createWindow = () => {
+  mainWindow = new BrowserWindow({
+    width: 1200,
+    height: 800,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  // 開発モードではViteサーバーに接続、プロダクションではビルドしたファイルを読み込む
+  if (process.env.VITE_DEV_SERVER_URL) {
+    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+    mainWindow.webContents.openDevTools();
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+  }
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+};
+
+app.whenReady().then(() => {
+  createWindow();
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});
+
+// ファイルダイアログを開く
+ipcMain.handle('open-file-dialog', async () => {
+  const result = await dialog.showOpenDialog({
+    properties: ['openFile'],
+    filters: [{ name: 'ZIP Files', extensions: ['zip'] }],
+  });
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return null;
+  }
+
+  return result.filePaths[0];
+});
+
+// ZIPファイルから画像を読み込む
+ipcMain.handle('read-zip-file', async (_event, zipPath: string) => {
+  try {
+    const zip = new AdmZip(zipPath);
+    const zipEntries = zip.getEntries();
+
+    const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
+    const images: Array<{ name: string; data: string }> = [];
+
+    for (const entry of zipEntries) {
+      if (entry.isDirectory) continue;
+
+      const ext = path.extname(entry.entryName).toLowerCase();
+      if (!imageExtensions.includes(ext)) continue;
+
+      const imageData = entry.getData();
+      const base64 = imageData.toString('base64');
+
+      // MIMEタイプを決定
+      let mimeType = 'image/jpeg';
+      if (ext === '.png') mimeType = 'image/png';
+      else if (ext === '.gif') mimeType = 'image/gif';
+      else if (ext === '.webp') mimeType = 'image/webp';
+      else if (ext === '.bmp') mimeType = 'image/bmp';
+
+      images.push({
+        name: entry.entryName,
+        data: `data:${mimeType};base64,${base64}`,
+      });
+    }
+
+    return images;
+  } catch (error) {
+    console.error('Error reading ZIP file:', error);
+    throw error;
+  }
+});
