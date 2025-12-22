@@ -71,6 +71,45 @@ html, body, #root {
   flex-shrink: 0;
 }
 
+.autoplay-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  background-color: #252525;
+  border-bottom: 1px solid #3a3a3a;
+  flex-shrink: 0;
+}
+
+.play-button {
+  min-width: 120px;
+}
+
+.interval-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: #ffffff;
+  font-size: 0.9rem;
+}
+
+.interval-input {
+  width: 80px;
+  padding: 0.4rem;
+  background-color: #3a3a3a;
+  color: #ffffff;
+  border: 1px solid #4a4a4a;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.interval-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .controls-left,
 .controls-right {
   display: flex;

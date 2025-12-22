@@ -14,6 +14,8 @@ function App() {
   const [sortMode, setSortMode] = useState<SortMode>('filename');
   const [loading, setLoading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playInterval, setPlayInterval] = useState(1000); // ミリ秒単位（デフォルト1秒）
 
   const shuffleArray = <T,>(array: T[]): T[] => {
     const shuffled = [...array];
@@ -79,6 +81,18 @@ function App() {
   const handleNext = () => {
     if (currentIndex < images.length - 1) {
       setCurrentIndex(currentIndex + 1);
+    }
+  };
+
+  const handlePlayToggle = () => {
+    if (images.length === 0) return;
+    setIsPlaying(!isPlaying);
+  };
+
+  const handleIntervalChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const seconds = parseFloat(e.target.value);
+    if (!isNaN(seconds) && seconds >= 0.1) {
+      setPlayInterval(seconds * 1000); // 秒をミリ秒に変換
     }
   };
 
@@ -151,6 +165,23 @@ function App() {
     }
   }, [loadZipFile]);
 
+  useEffect(() => {
+    // 自動再生のタイマー
+    if (!isPlaying || images.length === 0) return;
+
+    const timer = setInterval(() => {
+      setCurrentIndex(prev => {
+        // 最後のページに到達したら最初に戻る（ループ）
+        if (prev >= images.length - 1) {
+          return 0;
+        }
+        return prev + 1;
+      });
+    }, playInterval);
+
+    return () => clearInterval(timer);
+  }, [isPlaying, playInterval, images.length]);
+
   return (
     <div
       className="app"
@@ -184,13 +215,31 @@ function App() {
               {currentIndex + 1} / {images.length}
             </div>
             <div className="controls-right">
-              <button onClick={handlePrevious} disabled={currentIndex === 0}>
+              <button onClick={handlePrevious} disabled={currentIndex === 0 || isPlaying}>
                 ← 前へ
               </button>
-              <button onClick={handleNext} disabled={currentIndex === images.length - 1}>
+              <button onClick={handleNext} disabled={currentIndex === images.length - 1 || isPlaying}>
                 次へ →
               </button>
             </div>
+          </div>
+          <div className="autoplay-controls">
+            <button onClick={handlePlayToggle} className="play-button">
+              {isPlaying ? '⏸ 停止' : '▶ 自動再生'}
+            </button>
+            <label className="interval-label">
+              間隔:
+              <input
+                type="number"
+                min="0.1"
+                step="0.1"
+                value={playInterval / 1000}
+                onChange={handleIntervalChange}
+                disabled={isPlaying}
+                className="interval-input"
+              />
+              秒
+            </label>
           </div>
           <div className="image-container">
             <img
