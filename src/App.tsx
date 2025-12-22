@@ -16,6 +16,7 @@ function App() {
   const [isDragging, setIsDragging] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playInterval, setPlayInterval] = useState(1000); // ミリ秒単位（デフォルト1秒）
+  const [showUI, setShowUI] = useState(true); // UI表示/非表示
 
   const shuffleArray = <T,>(array: T[]): T[] => {
     const shuffled = [...array];
@@ -96,6 +97,10 @@ function App() {
     }
   };
 
+  const handleToggleUI = () => {
+    setShowUI(!showUI);
+  };
+
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -149,6 +154,9 @@ function App() {
         setCurrentIndex(prev => Math.max(0, prev - 1));
       } else if (e.key === 'ArrowRight') {
         setCurrentIndex(prev => Math.min(images.length - 1, prev + 1));
+      } else if (e.key === 'f' || e.key === 'F') {
+        // Fキーでヘッダー/フッター表示切り替え
+        setShowUI(prev => !prev);
       }
     };
 
@@ -204,51 +212,65 @@ function App() {
         </div>
       ) : (
         <>
-          <div className="controls">
-            <div className="controls-left">
-              <button onClick={handleOpenFile}>別のファイルを開く</button>
-              <button onClick={handleSortToggle}>
-                並び替え: {sortMode === 'filename' ? 'ファイル名順' : 'ランダム'}
-              </button>
-            </div>
-            <div className="controls-center">
-              {currentIndex + 1} / {images.length}
-            </div>
-            <div className="controls-right">
-              <button onClick={handlePrevious} disabled={currentIndex === 0 || isPlaying}>
-                ← 前へ
-              </button>
-              <button onClick={handleNext} disabled={currentIndex === images.length - 1 || isPlaying}>
-                次へ →
-              </button>
-            </div>
-          </div>
-          <div className="autoplay-controls">
-            <button onClick={handlePlayToggle} className="play-button">
-              {isPlaying ? '⏸ 停止' : '▶ 自動再生'}
-            </button>
-            <label className="interval-label">
-              間隔:
-              <input
-                type="number"
-                min="0.1"
-                step="0.1"
-                value={playInterval / 1000}
-                onChange={handleIntervalChange}
-                disabled={isPlaying}
-                className="interval-input"
-              />
-              秒
-            </label>
-          </div>
+          {showUI && (
+            <>
+              <div className="controls">
+                <div className="controls-left">
+                  <button onClick={handleOpenFile}>別のファイルを開く</button>
+                  <button onClick={handleSortToggle}>
+                    並び替え: {sortMode === 'filename' ? 'ファイル名順' : 'ランダム'}
+                  </button>
+                </div>
+                <div className="controls-center">
+                  {currentIndex + 1} / {images.length}
+                </div>
+                <div className="controls-right">
+                  <button onClick={handlePrevious} disabled={currentIndex === 0 || isPlaying}>
+                    ← 前へ
+                  </button>
+                  <button onClick={handleNext} disabled={currentIndex === images.length - 1 || isPlaying}>
+                    次へ →
+                  </button>
+                  <button onClick={handleToggleUI} title="UIを非表示 (Fキー)">
+                    👁️
+                  </button>
+                </div>
+              </div>
+              <div className="autoplay-controls">
+                <button onClick={handlePlayToggle} className="play-button">
+                  {isPlaying ? '⏸ 停止' : '▶ 自動再生'}
+                </button>
+                <label className="interval-label">
+                  間隔:
+                  <input
+                    type="number"
+                    min="0.1"
+                    step="0.1"
+                    value={playInterval / 1000}
+                    onChange={handleIntervalChange}
+                    disabled={isPlaying}
+                    className="interval-input"
+                  />
+                  秒
+                </label>
+              </div>
+            </>
+          )}
           <div className="image-container">
             <img
               src={images[currentIndex].data}
               alt={images[currentIndex].name}
               className="image"
             />
+            {!showUI && (
+              <button onClick={handleToggleUI} className="toggle-ui-button" title="UIを表示 (Fキー)">
+                👁️
+              </button>
+            )}
           </div>
-          <div className="image-name">{images[currentIndex].name}</div>
+          {showUI && (
+            <div className="image-name">{images[currentIndex].name}</div>
+          )}
         </>
       )}
     </div>

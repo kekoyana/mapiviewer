@@ -148,6 +148,26 @@ button:disabled {
   justify-content: center;
   overflow: hidden;
   padding: 1rem;
+  position: relative;
+}
+
+.toggle-ui-button {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  padding: 0.5rem 1rem;
+  background-color: rgba(74, 74, 74, 0.8);
+  color: #ffffff;
+  border: 1px solid rgba(90, 90, 90, 0.8);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 1.2rem;
+  transition: background-color 0.2s;
+  z-index: 10;
+}
+
+.toggle-ui-button:hover {
+  background-color: rgba(90, 90, 90, 0.9);
 }
 
 .image {
