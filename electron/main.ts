@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, dialog } from 'electron';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import * as fs from 'fs';
 import AdmZip from 'adm-zip';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -54,7 +55,8 @@ app.whenReady().then(() => {
 // macOSでアプリアイコンにファイルをドラッグ&ドロップした時の処理
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
-  if (filePath.endsWith('.zip')) {
+  const stats = fs.statSync(filePath);
+  if (filePath.endsWith('.zip') || stats.isDirectory()) {
     if (mainWindow) {
       mainWindow.webContents.send('file-dropped', filePath);
     }
@@ -67,10 +69,10 @@ app.on('window-all-closed', () => {
   }
 });
 
-// ファイルダイアログを開く
+// ファイルまたはフォルダダイアログを開く
 ipcMain.handle('open-file-dialog', async () => {
   const result = await dialog.showOpenDialog({
-    properties: ['openFile'],
+    properties: ['openFile', 'openDirectory'],
     filters: [{ name: 'ZIP Files', extensions: ['zip'] }],
   });
 
@@ -140,5 +142,88 @@ ipcMain.handle('read-zip-buffer', async (_event, buffer: ArrayBuffer) => {
     console.error('Error reading ZIP buffer:', error);
     console.error('Error details:', error instanceof Error ? error.message : String(error));
     throw error;
+  }
+});
+
+// フォルダから画像を読み込む（再帰的）
+const readImagesFromDirectory = (dirPath: string): Array<{ name: string; data: string }> => {
+  const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
+  const images: Array<{ name: string; data: string }> = [];
+
+  const walkDirectory = (currentPath: string, basePath: string) => {
+    const entries = fs.readdirSync(currentPath, { withFileTypes: true });
+
+    for (const entry of entries) {
+      const fullPath = path.join(currentPath, entry.name);
+
+      if (entry.isDirectory()) {
+        walkDirectory(fullPath, basePath);
+      } else if (entry.isFile()) {
+        const ext = path.extname(entry.name).toLowerCase();
+        if (imageExtensions.includes(ext)) {
+          const imageBuffer = fs.readFileSync(fullPath);
+          const base64 = imageBuffer.toString('base64');
+
+          // MIMEタイプを決定
+          let mimeType = 'image/jpeg';
+          if (ext === '.png') mimeType = 'image/png';
+          else if (ext === '.gif') mimeType = 'image/gif';
+          else if (ext === '.webp') mimeType = 'image/webp';
+          else if (ext === '.bmp') mimeType = 'image/bmp';
+
+          // ベースパスからの相対パスを名前として使用
+          const relativePath = path.relative(basePath, fullPath);
+
+          images.push({
+            name: relativePath,
+            data: `data:${mimeType};base64,${base64}`,
+          });
+        }
+      }
+    }
+  };
+
+  walkDirectory(dirPath, dirPath);
+  return images;
+};
+
+// フォルダから画像を読み込む
+ipcMain.handle('read-directory', async (_event, dirPath: string) => {
+  console.log('Reading directory:', dirPath);
+  try {
+    const images = readImagesFromDirectory(dirPath);
+    console.log('Total images found in directory:', images.length);
+    return images;
+  } catch (error) {
+    console.error('Error reading directory:', error);
+    console.error('Error details:', error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+});
+
+ipcMain.handle('get-path-info', async (_event, targetPath: string) => {
+  console.log('get-path-info request', targetPath);
+  try {
+    const stats = fs.statSync(targetPath);
+    console.log('stat result', {
+      isFile: stats.isFile(),
+      isDirectory: stats.isDirectory(),
+      size: stats.size,
+    });
+    if (stats.isDirectory()) {
+      return 'directory';
+    }
+
+    if (stats.isFile()) {
+      if (targetPath.toLowerCase().endsWith('.zip')) {
+        return 'zip';
+      }
+      return 'file';
+    }
+
+    return 'unknown';
+  } catch (error) {
+    console.error('Error getting path info:', targetPath, error);
+    return 'not-found';
   }
 });
