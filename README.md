@@ -1,6 +1,6 @@
-# pivtview - ZIP/フォルダ画像ビュワー
+# pivtview - ZIP/RAR/フォルダ画像ビュワー
 
-macOS向けのZIPファイル内画像やローカルフォルダ内の画像を閲覧するためのデスクトップアプリケーション。
+macOS向けのZIP/RARファイル内画像やローカルフォルダ内の画像を閲覧するためのデスクトップアプリケーション。
 
 ![License](https://img.shields.io/badge/license-未設定-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-39.2.7-blue)
@@ -9,7 +9,7 @@ macOS向けのZIPファイル内画像やローカルフォルダ内の画像を
 
 ## 特徴
 
-- 🗜️ ZIPファイル内の画像を解凍せずに直接閲覧
+- 🗜️ ZIP/RARファイル内の画像を解凍せずに直接閲覧（パスワード付きRARと分割RARは非対応）
 - 📁 フォルダをそのままドロップして画像を一括閲覧（Finderからのドラッグ&ドロップ対応）
 - 🖼️ 対応フォーマット: JPG, JPEG, PNG, GIF, WebP, BMP
 - 📂 3種類の読み込み方法
@@ -111,12 +111,12 @@ npm run build
 
 ## 操作方法
 
-### ZIP/フォルダを開く
+### ZIP/RAR/フォルダを開く
 
-1. **ファイル選択ダイアログ**: 「ZIPファイル/フォルダを開く」ボタンをクリックし、ZIPまたは画像が入ったフォルダを選択
-2. **ドラッグ&ドロップ**: ZIPファイルまたは画像フォルダをウィンドウにドロップ
+1. **ファイル選択ダイアログ**: 「ZIP/RARファイル/フォルダを開く」ボタンをクリックし、ZIP・RARまたは画像が入ったフォルダを選択
+2. **ドラッグ&ドロップ**: ZIP/RARファイルまたは画像フォルダをウィンドウにドロップ
    - Finderなどからフォルダをドロップした場合、アプリが内部でフォルダを走査して画像を読み込みます
-3. **アプリアイコン**: DockのアイコンにZIPファイルやフォルダをドロップ（macOS）
+3. **アプリアイコン**: DockのアイコンにZIP/RARファイルやフォルダをドロップ（macOS）
 
 ### 画像の閲覧
 
@@ -147,6 +147,7 @@ npm run build
 
 - **主要ライブラリ**
   - adm-zip: ZIPファイル解凍
+  - node-unrar-js: RARファイル解凍（公式unrarのWASM版）
   - concurrently: 並列実行
   - wait-on: サーバー起動待機
 
@@ -221,3 +222,4 @@ npm run electron:dev
 - [React](https://react.dev/)
 - [Vite](https://vitejs.dev/)
 - [adm-zip](https://github.com/cthackers/adm-zip)
+- [node-unrar-js](https://github.com/YuJianrong/node-unrar.js)

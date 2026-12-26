@@ -15,6 +15,7 @@ pivtviewは標準的なElectronアプリケーションの3プロセス構成を
 │  - BrowserWindow管理                             │
 │  - ファイルシステムアクセス                       │
 │  - ZIPファイル処理（adm-zip）                    │
+│  - RARファイル処理（node-unrar-js）              │
 │  - ダイアログ表示                                 │
 │  - アプリアイコンへのドロップ処理                 │
 │                                                  │
@@ -149,16 +150,14 @@ const handleDrop = async (e: React.DragEvent) => {
   const arrayBuffer = await file.arrayBuffer();
 
   // ArrayBufferをメインプロセスに送信
-  const images = await window.electronAPI.readZipBuffer(arrayBuffer);
+  const images = await window.electronAPI.readArchiveBuffer(arrayBuffer);
 };
 ```
 
 ```typescript
 // main.ts
-ipcMain.handle('read-zip-buffer', async (_event, buffer: ArrayBuffer) => {
-  const nodeBuffer = Buffer.from(buffer);
-  const zip = new AdmZip(nodeBuffer);
-  // 処理...
+ipcMain.handle('read-archive-buffer', async (_event, buffer: ArrayBuffer) => {
+  return await readArchive(Buffer.from(buffer));
 });
 ```
 
@@ -168,7 +167,7 @@ ipcMain.handle('read-zip-buffer', async (_event, buffer: ArrayBuffer) => {
 // main.ts
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
-  if (filePath.endsWith('.zip')) {
+  if (isArchivePath(filePath)) {
     mainWindow.webContents.send('file-dropped', filePath);
   }
 });
@@ -178,7 +177,7 @@ app.on('open-file', (event, filePath) => {
 // App.tsx
 useEffect(() => {
   window.electronAPI.onFileDropped((filePath: string) => {
-    loadZipFile(filePath);
+    loadPath(filePath);
   });
 }, []);
 ```
@@ -197,7 +196,7 @@ useEffect(() => {
 // preload.ts
 contextBridge.exposeInMainWorld('electronAPI', {
   openFileDialog: () => ipcRenderer.invoke('open-file-dialog'),
-  readZipFile: (zipPath: string) => ipcRenderer.invoke('read-zip-file', zipPath),
+  readArchiveFile: (archivePath: string) => ipcRenderer.invoke('read-archive-file', archivePath),
   // ...
 });
 ```
@@ -279,34 +278,26 @@ npm run electron:build
 - `dist/`: Viteでビルドされたフロントエンド
 - `dist-electron/`: TypeScriptでコンパイルされたElectronコード
 
-## ZIP処理アーキテクチャ
+## ZIP/RAR処理アーキテクチャ
 
 ### 処理フロー
 
 ```typescript
-// 1. ZIPファイル/Bufferを受け取る
-const zip = new AdmZip(zipPath);  // または AdmZip(buffer)
+// 1. ファイル/ArrayBufferをBufferとして受け取り、先頭バイトで形式を判定
+const isRar = buffer.subarray(0, rarSignature.length).equals(rarSignature);
 
-// 2. エントリーを列挙
-const zipEntries = zip.getEntries();
-
-// 3. 画像ファイルをフィルタリング
-const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
-for (const entry of zipEntries) {
-  if (entry.isDirectory) continue;
-  const ext = path.extname(entry.entryName).toLowerCase();
-  if (!imageExtensions.includes(ext)) continue;
-
-  // 4. 画像データを取得
-  const imageData = entry.getData();
-
-  // 5. Base64エンコード
-  const base64 = imageData.toString('base64');
-
-  // 6. Data URL形式で返却
-  const dataUrl = `data:${mimeType};base64,${base64}`;
-}
+// 2. 形式ごとの関数で画像エントリーだけを展開し、Data URL形式で返却
+const images = isRar ? await readRar(buffer) : readZip(buffer);
 ```
+
+- `readZip`: adm-zipを使用
+- `readRar`: node-unrar-js（公式unrarのWASM版）を使用。ネイティブビルドや外部コマンドは不要
+
+拡張子ではなく先頭バイトで判定するのは、中身がZIPの`.rar`（またはその逆）も開けるようにするため。
+
+### RARの制限
+
+- パスワード付きRARと分割RAR（`.part1.rar`など）は非対応。読み込みエラーになる
 
 ### なぜBase64エンコードするのか
 
@@ -318,7 +309,7 @@ for (const entry of zipEntries) {
 
 **現在の実装**:
 - すべての画像を一度に読み込み、メモリに保持
-- 小〜中規模のZIPファイル（数十〜数百MB）向け
+- 小〜中規模のZIP/RARファイル（数十〜数百MB）向け
 
 **将来の改善案**:
 - 遅延読み込み: 現在表示中の画像 + 前後数枚のみメモリに保持
@@ -398,7 +389,7 @@ useEffect(() => {
 - useStateとuseCallbackで十分管理可能
 
 **将来的に状態管理ライブラリが必要になる場合**:
-- 複数のZIPファイルを同時に開く機能
+- 複数のZIP/RARファイルを同時に開く機能
 - プレイリスト機能
 - ブックマーク機能
 - 設定の永続化（自動再生の間隔、UI表示状態など）
@@ -419,7 +410,7 @@ preloadスクリプトで公開するAPIを必要最小限に限定。
 
 ### 4. ファイルアクセスの制限
 
-- ZIPファイルのみ処理（拡張子チェック）
+- ZIP/RARファイルとフォルダのみ処理（拡張子チェック）
 - 画像ファイルのみ抽出（拡張子ホワイトリスト）
 
 ## 拡張ポイント
@@ -436,7 +427,6 @@ const imageExtensions = [
 ```
 
 **新しいアーカイブ形式のサポート**:
-- RAR: `node-unrar-js`
 - 7z: `node-7z`
 - tar.gz: `tar-stream`
 

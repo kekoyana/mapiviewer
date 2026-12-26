@@ -22,6 +22,11 @@ const isSupportedImageFile = (fileName: string) => {
   return imageExtensions.some(ext => lower.endsWith(ext));
 };
 
+const isArchiveFile = (fileName: string) => {
+  const lower = fileName.toLowerCase();
+  return lower.endsWith('.zip') || lower.endsWith('.rar');
+};
+
 const getMimeType = (fileName: string) => {
   const lower = fileName.toLowerCase();
   if (lower.endsWith('.png')) return 'image/png';
@@ -171,10 +176,10 @@ function App() {
       setLoading(true);
       let loadedImages: ImageData[];
 
-      // ファイルパスがZIPファイルかフォルダかを判断
+      // ファイルパスがZIP/RARファイルかフォルダかを判断
       // Electronのファイルシステムを直接使えないため、拡張子で判断
-      if (filePath.endsWith('.zip')) {
-        loadedImages = await window.electronAPI.readZipFile(filePath);
+      if (isArchiveFile(filePath)) {
+        loadedImages = await window.electronAPI.readArchiveFile(filePath);
       } else {
         // フォルダとして読み込む
         loadedImages = await window.electronAPI.readDirectory(filePath);
@@ -270,11 +275,11 @@ function App() {
     }
 
     const firstFile = files[0];
-    if (firstFile.name.toLowerCase().endsWith('.zip')) {
+    if (isArchiveFile(firstFile.name)) {
       try {
         setLoading(true);
         const arrayBuffer = await firstFile.arrayBuffer();
-        const loadedImages = await window.electronAPI.readZipBuffer(arrayBuffer);
+        const loadedImages = await window.electronAPI.readArchiveBuffer(arrayBuffer);
 
         if (loadedImages.length === 0) {
           alert('画像ファイルが見つかりませんでした');
@@ -288,8 +293,8 @@ function App() {
         setLoading(false);
         return;
       } catch (error) {
-        console.error('Error loading ZIP file:', error);
-        alert('ZIPファイルの読み込みに失敗しました');
+        console.error('Error loading archive file:', error);
+        alert('ZIP/RARファイルの読み込みに失敗しました');
         setLoading(false);
         return;
       }
@@ -310,7 +315,7 @@ function App() {
       setLoading(false);
     } catch (error) {
       console.error('Error reading dropped directory via DataTransfer items:', error);
-      alert('ZIPファイルまたはフォルダをドロップしてください');
+      alert('ZIP/RARファイルまたはフォルダをドロップしてください');
       setLoading(false);
     }
   };
@@ -366,15 +371,15 @@ function App() {
     >
       {isDragging && (
         <div className="drag-overlay">
-          <div className="drag-message">ZIPファイル/フォルダをドロップ</div>
+          <div className="drag-message">ZIP/RARファイル/フォルダをドロップ</div>
         </div>
       )}
       {images.length === 0 ? (
         <div className="welcome">
           <h1>画像ビュワー</h1>
-          <p className="instruction">ZIPファイル/フォルダをドラッグ&ドロップ、またはボタンで開く</p>
+          <p className="instruction">ZIP/RARファイル/フォルダをドラッグ&ドロップ、またはボタンで開く</p>
           <button onClick={handleOpenFile} disabled={loading}>
-            {loading ? '読み込み中...' : 'ZIPファイル/フォルダを開く'}
+            {loading ? '読み込み中...' : 'ZIP/RARファイル/フォルダを開く'}
           </button>
         </div>
       ) : (

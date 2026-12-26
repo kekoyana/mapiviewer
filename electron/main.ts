@@ -3,9 +3,16 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import * as fs from 'fs';
 import AdmZip from 'adm-zip';
+import { createExtractorFromData } from 'node-unrar-js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+const archiveExtensions = ['.zip', '.rar'];
+
+const isArchivePath = (filePath: string) => {
+  return archiveExtensions.includes(path.extname(filePath).toLowerCase());
+};
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -56,7 +63,7 @@ app.whenReady().then(() => {
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
   const stats = fs.statSync(filePath);
-  if (filePath.endsWith('.zip') || stats.isDirectory()) {
+  if (isArchivePath(filePath) || stats.isDirectory()) {
     if (mainWindow) {
       mainWindow.webContents.send('file-dropped', filePath);
     }
@@ -73,7 +80,7 @@ app.on('window-all-closed', () => {
 ipcMain.handle('open-file-dialog', async () => {
   const result = await dialog.showOpenDialog({
     properties: ['openFile', 'openDirectory'],
-    filters: [{ name: 'ZIP Files', extensions: ['zip'] }],
+    filters: [{ name: 'ZIP/RAR Files', extensions: ['zip', 'rar'] }],
   });
 
   if (result.canceled || result.filePaths.length === 0) {
@@ -83,72 +90,86 @@ ipcMain.handle('open-file-dialog', async () => {
   return result.filePaths[0];
 });
 
-// ZIP処理の共通関数
-const processZip = (zip: AdmZip) => {
-  const zipEntries = zip.getEntries();
-  console.log('ZIP entries count:', zipEntries.length);
+type ImageEntry = { name: string; data: string };
 
-  const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
-  const images: Array<{ name: string; data: string }> = [];
+const imageMimeTypes: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+};
 
-  for (const entry of zipEntries) {
-    if (entry.isDirectory) continue;
+const getImageMimeType = (fileName: string): string | undefined => {
+  return imageMimeTypes[path.extname(fileName).toLowerCase()];
+};
 
-    const ext = path.extname(entry.entryName).toLowerCase();
-    if (!imageExtensions.includes(ext)) continue;
+const toImageEntry = (name: string, data: Uint8Array): ImageEntry => ({
+  name,
+  data: `data:${getImageMimeType(name)};base64,${Buffer.from(data).toString('base64')}`,
+});
 
-    console.log('Processing image:', entry.entryName);
-    const imageData = entry.getData();
-    const base64 = imageData.toString('base64');
+const readZip = (buffer: Buffer): ImageEntry[] => {
+  return new AdmZip(buffer)
+    .getEntries()
+    .filter(entry => !entry.isDirectory && getImageMimeType(entry.entryName))
+    .map(entry => toImageEntry(entry.entryName, entry.getData()));
+};
 
-    // MIMEタイプを決定
-    let mimeType = 'image/jpeg';
-    if (ext === '.png') mimeType = 'image/png';
-    else if (ext === '.gif') mimeType = 'image/gif';
-    else if (ext === '.webp') mimeType = 'image/webp';
-    else if (ext === '.bmp') mimeType = 'image/bmp';
+const readRar = async (buffer: Buffer): Promise<ImageEntry[]> => {
+  // node-unrar-jsはArrayBufferを要求するため、Bufferが参照する範囲だけをコピーして渡す
+  const extractor = await createExtractorFromData({ data: Uint8Array.from(buffer).buffer });
+  const { files } = extractor.extract({
+    files: header => !header.flags.directory && getImageMimeType(header.name) !== undefined,
+  });
 
-    images.push({
-      name: entry.entryName,
-      data: `data:${mimeType};base64,${base64}`,
-    });
+  const images: ImageEntry[] = [];
+  // filesは遅延評価。最後まで回さないとWASM側のメモリが解放されない
+  for (const { fileHeader, extraction } of files) {
+    if (extraction) {
+      images.push(toImageEntry(fileHeader.name, extraction));
+    }
   }
-
-  console.log('Total images found:', images.length);
   return images;
 };
 
-// ZIPファイルから画像を読み込む（パス指定）
-ipcMain.handle('read-zip-file', async (_event, zipPath: string) => {
-  console.log('Reading ZIP file:', zipPath);
+// RAR4/RAR5共通の先頭シグネチャ
+const rarSignature = Buffer.from('Rar!\x1a\x07', 'latin1');
+
+// 拡張子と中身が食い違うファイルもあるため、形式は先頭バイトで判定する
+const readArchive = async (buffer: Buffer): Promise<ImageEntry[]> => {
+  const isRar = buffer.subarray(0, rarSignature.length).equals(rarSignature);
+  const images = isRar ? await readRar(buffer) : readZip(buffer);
+  console.log(`Total images found in ${isRar ? 'RAR' : 'ZIP'}:`, images.length);
+  return images;
+};
+
+// ZIP/RARファイルから画像を読み込む（パス指定）
+ipcMain.handle('read-archive-file', async (_event, archivePath: string) => {
+  console.log('Reading archive file:', archivePath);
   try {
-    const zip = new AdmZip(zipPath);
-    return processZip(zip);
+    return await readArchive(fs.readFileSync(archivePath));
   } catch (error) {
-    console.error('Error reading ZIP file:', error);
-    console.error('Error details:', error instanceof Error ? error.message : String(error));
+    console.error('Error reading archive file:', error);
     throw error;
   }
 });
 
-// ZIPファイルから画像を読み込む（Buffer指定）
-ipcMain.handle('read-zip-buffer', async (_event, buffer: ArrayBuffer) => {
-  console.log('Reading ZIP from buffer, size:', buffer.byteLength);
+// ZIP/RARファイルから画像を読み込む（Buffer指定）
+ipcMain.handle('read-archive-buffer', async (_event, buffer: ArrayBuffer) => {
+  console.log('Reading archive from buffer, size:', buffer.byteLength);
   try {
-    const nodeBuffer = Buffer.from(buffer);
-    const zip = new AdmZip(nodeBuffer);
-    return processZip(zip);
+    return await readArchive(Buffer.from(buffer));
   } catch (error) {
-    console.error('Error reading ZIP buffer:', error);
-    console.error('Error details:', error instanceof Error ? error.message : String(error));
+    console.error('Error reading archive buffer:', error);
     throw error;
   }
 });
 
 // フォルダから画像を読み込む（再帰的）
-const readImagesFromDirectory = (dirPath: string): Array<{ name: string; data: string }> => {
-  const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
-  const images: Array<{ name: string; data: string }> = [];
+const readImagesFromDirectory = (dirPath: string): ImageEntry[] => {
+  const images: ImageEntry[] = [];
 
   const walkDirectory = (currentPath: string, basePath: string) => {
     const entries = fs.readdirSync(currentPath, { withFileTypes: true });
@@ -159,25 +180,9 @@ const readImagesFromDirectory = (dirPath: string): Array<{ name: string; data: s
       if (entry.isDirectory()) {
         walkDirectory(fullPath, basePath);
       } else if (entry.isFile()) {
-        const ext = path.extname(entry.name).toLowerCase();
-        if (imageExtensions.includes(ext)) {
-          const imageBuffer = fs.readFileSync(fullPath);
-          const base64 = imageBuffer.toString('base64');
-
-          // MIMEタイプを決定
-          let mimeType = 'image/jpeg';
-          if (ext === '.png') mimeType = 'image/png';
-          else if (ext === '.gif') mimeType = 'image/gif';
-          else if (ext === '.webp') mimeType = 'image/webp';
-          else if (ext === '.bmp') mimeType = 'image/bmp';
-
+        if (getImageMimeType(entry.name)) {
           // ベースパスからの相対パスを名前として使用
-          const relativePath = path.relative(basePath, fullPath);
-
-          images.push({
-            name: relativePath,
-            data: `data:${mimeType};base64,${base64}`,
-          });
+          images.push(toImageEntry(path.relative(basePath, fullPath), fs.readFileSync(fullPath)));
         }
       }
     }
@@ -215,8 +220,8 @@ ipcMain.handle('get-path-info', async (_event, targetPath: string) => {
     }
 
     if (stats.isFile()) {
-      if (targetPath.toLowerCase().endsWith('.zip')) {
-        return 'zip';
+      if (isArchivePath(targetPath)) {
+        return 'archive';
       }
       return 'file';
     }

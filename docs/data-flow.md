@@ -4,12 +4,12 @@
 
 このドキュメントでは、pivtviewの主要な機能におけるデータフローを詳細に説明します。
 
-## 1. ファイル選択ダイアログでのZIP/フォルダ読み込み
+## 1. ファイル選択ダイアログでのZIP/RAR/フォルダ読み込み
 
 ### フロー図
 
 ```
-User clicks "ZIPファイル/フォルダを開く"
+User clicks "ZIP/RARファイル/フォルダを開く"
   ↓
 App.tsx: handleOpenFile()
   ↓
@@ -21,7 +21,7 @@ main.ts: ipcMain.handle('open-file-dialog')
   ↓
 dialog.showOpenDialog({
   properties: ['openFile', 'openDirectory'],
-  filters: [{ name: 'ZIP Files', extensions: ['zip'] }]
+  filters: [{ name: 'ZIP/RAR Files', extensions: ['zip', 'rar'] }]
 })
   ↓
 User selects file
@@ -32,23 +32,19 @@ App.tsx: receives selectedPath
   ↓
 if (selectedPath) loadPath(selectedPath)
   ↓
-if path endsWith('.zip')
-  window.electronAPI.readZipFile(selectedPath)
+if isArchiveFile(path)  // .zip / .rar
+  window.electronAPI.readArchiveFile(selectedPath)
 else
   window.electronAPI.readDirectory(selectedPath)
   ↓
-[IPC invoke] 'read-zip-file' with zipPath
+[IPC invoke] 'read-archive-file' with archivePath
   ↓
-main.ts: ipcMain.handle('read-zip-file')
+main.ts: ipcMain.handle('read-archive-file')
   ↓
-const zip = new AdmZip(zipPath)
-  ↓
-processZip(zip)
-  ├─ zip.getEntries()
+readArchive(fs.readFileSync(archivePath))
+  ├─ 先頭バイトが "Rar!" なら readRar()（node-unrar-js）、それ以外は readZip()（adm-zip）
   ├─ Filter by extension (.jpg, .png, etc.)
-  ├─ entry.getData() for each image
-  ├─ imageData.toString('base64')
-  └─ Create data URL: `data:${mimeType};base64,${base64}`
+  └─ toImageEntry(): `data:${mimeType};base64,${base64}`
   ↓
 [IPC response] images: Array<{ name: string; data: string }>
   ↓
@@ -84,7 +80,7 @@ const handleOpenFile = async () => {
 ipcMain.handle('open-file-dialog', async () => {
   const result = await dialog.showOpenDialog({
     properties: ['openFile', 'openDirectory'],
-    filters: [{ name: 'ZIP Files', extensions: ['zip'] }],
+    filters: [{ name: 'ZIP/RAR Files', extensions: ['zip', 'rar'] }],
   });
 
   if (result.canceled || result.filePaths.length === 0) {
@@ -95,13 +91,13 @@ ipcMain.handle('open-file-dialog', async () => {
 });
 ```
 
-**3. ZIP読み込み (App.tsx)**
+**3. ZIP/RAR読み込み (App.tsx)**
 ```typescript
 const loadPath = useCallback(async (filePath: string) => {
   try {
     setLoading(true);
-    const loadedImages = filePath.endsWith('.zip')
-      ? await window.electronAPI.readZipFile(filePath)
+    const loadedImages = isArchiveFile(filePath)
+      ? await window.electronAPI.readArchiveFile(filePath)
       : await window.electronAPI.readDirectory(filePath);
 
     if (loadedImages.length === 0) {
@@ -122,61 +118,37 @@ const loadPath = useCallback(async (filePath: string) => {
 }, [sortMode]);
 ```
 
-**4. ZIP処理 (main.ts)**
+**4. ZIP/RAR処理 (main.ts)**
 ```typescript
-ipcMain.handle('read-zip-file', async (_event, zipPath: string) => {
-  console.log('Reading ZIP file:', zipPath);
+ipcMain.handle('read-archive-file', async (_event, archivePath: string) => {
+  console.log('Reading archive file:', archivePath);
   try {
-    const zip = new AdmZip(zipPath);
-    return processZip(zip);
+    return await readArchive(fs.readFileSync(archivePath));
   } catch (error) {
-    console.error('Error reading ZIP file:', error);
+    console.error('Error reading archive file:', error);
     throw error;
   }
 });
 
-const processZip = (zip: AdmZip) => {
-  const zipEntries = zip.getEntries();
-  const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
-  const images: Array<{ name: string; data: string }> = [];
-
-  for (const entry of zipEntries) {
-    if (entry.isDirectory) continue;
-
-    const ext = path.extname(entry.entryName).toLowerCase();
-    if (!imageExtensions.includes(ext)) continue;
-
-    const imageData = entry.getData();
-    const base64 = imageData.toString('base64');
-
-    let mimeType = 'image/jpeg';
-    if (ext === '.png') mimeType = 'image/png';
-    else if (ext === '.gif') mimeType = 'image/gif';
-    else if (ext === '.webp') mimeType = 'image/webp';
-    else if (ext === '.bmp') mimeType = 'image/bmp';
-
-    images.push({
-      name: entry.entryName,
-      data: `data:${mimeType};base64,${base64}`,
-    });
-  }
-
-  return images;
+// 形式は拡張子ではなく先頭バイトで判定
+const readArchive = async (buffer: Buffer): Promise<ImageEntry[]> => {
+  const isRar = buffer.subarray(0, rarSignature.length).equals(rarSignature);
+  return isRar ? await readRar(buffer) : readZip(buffer);
 };
 ```
 
-## 2. ウィンドウへのドラッグ&ドロップ（ZIP/フォルダ）
+## 2. ウィンドウへのドラッグ&ドロップ（ZIP/RAR/フォルダ）
 
 ### フロー図
 
 ```
-User drags ZIP file or image folder over window
+User drags ZIP/RAR file or image folder over window
   ↓
 App.tsx: handleDragOver(e)
   ├─ e.preventDefault()
   └─ setIsDragging(true)
   ↓
-Drag overlay displayed: "ZIPファイル/フォルダをドロップ"
+Drag overlay displayed: "ZIP/RARファイル/フォルダをドロップ"
   ↓
 User drops file
   ↓
@@ -189,12 +161,12 @@ const files = Array.from(e.dataTransfer.files)
 const fileWithPath = files.find(file => file.path)
   ↓
 if (fileWithPath) {
-  loadPath(fileWithPath.path)  // ZIP/フォルダをファイルパス経由で読み込み
-} else if (firstFile.name.endsWith('.zip')) {
+  loadPath(fileWithPath.path)  // ZIP/RAR/フォルダをファイルパス経由で読み込み
+} else if (isArchiveFile(firstFile.name)) {
   setLoading(true)
   const arrayBuffer = await firstFile.arrayBuffer()
-  window.electronAPI.readZipBuffer(arrayBuffer) // ZIPをArrayBufferでIPC送信
-  （以降、ZIP処理はセクション1と同様）
+  window.electronAPI.readArchiveBuffer(arrayBuffer) // ZIP/RARをArrayBufferでIPC送信
+  （以降、ZIP/RAR処理はセクション1と同様）
 } else {
   setLoading(true)
   const images = await readImagesFromDataTransfer(e.dataTransfer.items)
@@ -243,10 +215,10 @@ const handleDrop = async (e: React.DragEvent) => {
   }
 
   const firstFile = files[0];
-  if (firstFile.name.toLowerCase().endsWith('.zip')) {
-    // Browser-like fallback: read ZIP as ArrayBuffer and send via IPC
+  if (isArchiveFile(firstFile.name)) {
+    // Browser-like fallback: read ZIP/RAR as ArrayBuffer and send via IPC
     const arrayBuffer = await firstFile.arrayBuffer();
-    const loadedImages = await window.electronAPI.readZipBuffer(arrayBuffer);
+    const loadedImages = await window.electronAPI.readArchiveBuffer(arrayBuffer);
     setImages(sortImages(loadedImages, sortMode));
     setCurrentIndex(0);
     setLoading(false);
@@ -265,16 +237,14 @@ const handleDrop = async (e: React.DragEvent) => {
 };
 ```
 
-**3. ArrayBufferからZIP処理 (main.ts)**
+**3. ArrayBufferからZIP/RAR処理 (main.ts)**
 ```typescript
-ipcMain.handle('read-zip-buffer', async (_event, buffer: ArrayBuffer) => {
-  console.log('Reading ZIP from buffer, size:', buffer.byteLength);
+ipcMain.handle('read-archive-buffer', async (_event, buffer: ArrayBuffer) => {
+  console.log('Reading archive from buffer, size:', buffer.byteLength);
   try {
-    const nodeBuffer = Buffer.from(buffer);
-    const zip = new AdmZip(nodeBuffer);
-    return processZip(zip);
+    return await readArchive(Buffer.from(buffer));
   } catch (error) {
-    console.error('Error reading ZIP buffer:', error);
+    console.error('Error reading archive buffer:', error);
     throw error;
   }
 });
@@ -284,14 +254,14 @@ ipcMain.handle('read-zip-buffer', async (_event, buffer: ArrayBuffer) => {
 
 - Finderなどの一部環境では`File.path`が空になるため、フォルダをドロップしてもファイルシステムのパスが取得できません。
 - その場合でも、`DataTransferItem.webkitGetAsEntry()`経由でフォルダ階層を再帰的に列挙し、画像ファイルを読み込むフォールバックを実装しています。
-- ZIPファイルは従来どおりArrayBuffer経由でメインプロセスに渡し、adm-zipで処理します。
+- ZIP/RARファイルはArrayBuffer経由でメインプロセスに渡し、adm-zip/node-unrar-jsで処理します。
 
 ## 3. アプリアイコンへのドラッグ&ドロップ（macOS）
 
 ### フロー図
 
 ```
-User drags ZIP file or folder to Dock icon
+User drags ZIP/RAR file or folder to Dock icon
   ↓
 macOS sends 'open-file' event to Electron
   ↓
@@ -299,7 +269,7 @@ main.ts: app.on('open-file', (event, filePath) => {...})
   ↓
 event.preventDefault()
   ↓
-if (filePath endsWith '.zip' or points to a directory)
+if (isArchivePath(filePath) or points to a directory)
   ↓
 mainWindow.webContents.send('file-dropped', filePath)
   ↓
@@ -313,7 +283,7 @@ App.tsx: useEffect() → onFileDropped callback
   ↓
 loadPath(filePath)
   ↓
-window.electronAPI.readZipFile(filePath)
+window.electronAPI.readArchiveFile(filePath)
   ↓
 （以降、ファイル選択ダイアログと同じ処理）
   ↓
@@ -327,7 +297,7 @@ Display images
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
   const stats = fs.statSync(filePath);
-  if (filePath.endsWith('.zip') || stats.isDirectory()) {
+  if (isArchivePath(filePath) || stats.isDirectory()) {
     if (mainWindow) {
       mainWindow.webContents.send('file-dropped', filePath);
     }

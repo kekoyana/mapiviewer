@@ -1,13 +1,13 @@
-# pivtview - ZIP画像ビュワー
+# pivtview - ZIP/RAR画像ビュワー
 
 ## プロジェクト概要
 
-macOS向けのZIPファイル内画像閲覧デスクトップアプリケーション。
+macOS向けのZIP/RARファイル内画像閲覧デスクトップアプリケーション。
 Electron + React + TypeScriptで構築。
 
 ### 主要機能
 
-- ZIPファイル内の画像を解凍せずに閲覧
+- ZIP/RARファイル内の画像を解凍せずに閲覧
 - 対応フォーマット: JPG, JPEG, PNG, GIF, WebP, BMP
 - 3種類の読み込み方法（ダイアログ、ドラッグ&ドロップ、アプリアイコンへのドロップ）
 - ソート機能（ファイル名順/ランダム）
@@ -57,7 +57,8 @@ pivtview/
 - **フロントエンド**: React 19.2.0, TypeScript 5.9.3
 - **ビルドツール**: Vite 7.2.5 (rolldown-vite)
 - **デスクトップ**: Electron 39.2.7
-- **ZIP処理**: adm-zip 0.5.16
+- **ZIP処理**: adm-zip 0.5.18
+- **RAR処理**: node-unrar-js 2.0.2（パスワード付き・分割RARは非対応）
 
 ## 主要コマンド
 
@@ -95,8 +96,13 @@ npm run lint
 
 ### 3. ドラッグ&ドロップの実装
 
-- ウィンドウへのドロップ: `File.arrayBuffer()`で内容を取得 → `readZipBuffer` API使用
-- アプリアイコンへのドロップ: `app.on('open-file')`でパスを取得 → `readZipFile` API使用
+- ウィンドウへのドロップ: `File.arrayBuffer()`で内容を取得 → `readArchiveBuffer` API使用
+- アプリアイコンへのドロップ: `app.on('open-file')`でパスを取得 → `readArchiveFile` API使用
+
+### 4. メインプロセスで使うライブラリは`dependencies`に入れる
+
+- electron-builderは`devDependencies`をパッケージに含めない
+- `adm-zip`や`node-unrar-js`を`devDependencies`に移すと、配布したアプリが起動時に落ちる
 
 ## よくあるトラブル
 
@@ -113,12 +119,12 @@ mv dist-electron/preload.js dist-electron/preload.cjs
 npm run electron:dev
 ```
 
-### ZIPファイル読み込みエラー
+### ZIP/RARファイル読み込みエラー
 
 **確認事項**:
 1. ターミナルのログを確認（メインプロセス）
 2. DevToolsのコンソールを確認（レンダラープロセス）
-3. `Reading ZIP file: undefined`の場合、ファイルパスが正しく渡されていない
+3. `Reading archive file: undefined`の場合、ファイルパスが正しく渡されていない
 
 ## 詳細ドキュメント
 
