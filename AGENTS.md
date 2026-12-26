@@ -56,8 +56,8 @@ pivtview/
 
 - **フロントエンド**: React 19.2.0, TypeScript 5.9.3
 - **ビルドツール**: Vite 7.2.5 (rolldown-vite)
-- **デスクトップ**: Electron 39.2.7
-- **ZIP処理**: adm-zip 0.5.18
+- **デスクトップ**: Electron 45.8.2
+- **ZIP処理**: adm-zip 0.6.1
 - **RAR処理**: node-unrar-js 2.0.2（パスワード付き・分割RARは非対応）
 
 ## 主要コマンド

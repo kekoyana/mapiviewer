@@ -76,17 +76,22 @@ app.on('window-all-closed', () => {
   }
 });
 
+// Electron 43以降はダイアログが前回の場所を覚えないため、起動中だけ自前で保持する
+let lastOpenedDirectory: string | undefined;
+
 // ファイルまたはフォルダダイアログを開く
 ipcMain.handle('open-file-dialog', async () => {
   const result = await dialog.showOpenDialog({
     properties: ['openFile', 'openDirectory'],
     filters: [{ name: 'ZIP/RAR Files', extensions: ['zip', 'rar'] }],
+    defaultPath: lastOpenedDirectory,
   });
 
   if (result.canceled || result.filePaths.length === 0) {
     return null;
   }
 
+  lastOpenedDirectory = path.dirname(result.filePaths[0]);
   return result.filePaths[0];
 });
 

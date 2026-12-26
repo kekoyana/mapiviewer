@@ -3,7 +3,7 @@
 macOS向けのZIP/RARファイル内画像やローカルフォルダ内の画像を閲覧するためのデスクトップアプリケーション。
 
 ![License](https://img.shields.io/badge/license-未設定-lightgrey)
-![Electron](https://img.shields.io/badge/Electron-39.2.7-blue)
+![Electron](https://img.shields.io/badge/Electron-45.8.2-blue)
 ![React](https://img.shields.io/badge/React-19.2.0-61dafb)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-3178c6)
 
@@ -143,7 +143,7 @@ npm run build
   - Vite 7.2.5 (rolldown-vite)
 
 - **デスクトップアプリ**
-  - Electron 39.2.7
+  - Electron 45.8.2
 
 - **主要ライブラリ**
   - adm-zip: ZIPファイル解凍
